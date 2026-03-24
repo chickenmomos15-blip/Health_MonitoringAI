@@ -1,38 +1,45 @@
-#!/usr/bin/env python3
-import requests
-import json
+from flask import Flask, jsonify
+from flask_socketio import SocketIO
+import csv
+import time
 
-def test_api():
-    base_url = "http://localhost:5000"
-    
-    print("🧪 Testing API endpoints...")
-    
-    # Test basic status
-    try:
-        response = requests.get(f"{base_url}/")
-        print(f"✅ Root endpoint: {response.status_code}")
-        print(f"   Response: {response.json()}")
-    except Exception as e:
-        print(f"❌ Root endpoint failed: {e}")
-    
-    # Test API status
-    try:
-        response = requests.get(f"{base_url}/api/status")
-        print(f"✅ Status endpoint: {response.status_code}")
-        print(f"   Response: {response.json()}")
-    except Exception as e:
-        print(f"❌ Status endpoint failed: {e}")
-    
-    # Test generate report
-    try:
-        response = requests.get(f"{base_url}/api/generate-report")
-        print(f"✅ Generate report endpoint: {response.status_code}")
-        if response.status_code == 200:
-            print("   Report generated successfully!")
-        else:
-            print(f"   Error: {response.text}")
-    except Exception as e:
-        print(f"❌ Generate report endpoint failed: {e}")
+app = Flask(__name__)
+socketio = SocketIO(app, cors_allowed_origins="*")
+
+CSV_FILE = "live_health_data.csv"
+
+@app.route("/")
+def home():
+    return jsonify({"status": "running"})
+
+@app.route("/api/status")
+def status():
+    return jsonify({"status": "OK"})
+
+def stream_csv():
+    last_line = 0
+
+    while True:
+        try:
+            with open(CSV_FILE, "r") as f:
+                data = list(csv.DictReader(f))
+
+                if len(data) > last_line:
+                    new_rows = data[last_line:]
+                    last_line = len(data)
+
+                    for row in new_rows:
+                        socketio.emit("sensor_data", row)
+
+        except Exception as e:
+            print("Error:", e)
+
+        time.sleep(1)
+
+@socketio.on("connect")
+def connect():
+    print("Client connected")
 
 if __name__ == "__main__":
-    test_api()
+    socketio.start_background_task(stream_csv)
+    socketio.run(app, host="0.0.0.0", port=5000)
